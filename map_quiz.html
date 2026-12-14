@@ -71,8 +71,50 @@
       padding: 12px 16px;
       border-bottom: 2px solid #cbd5e1;
       box-shadow: 0 2px 6px rgba(0,0,0,0.06);
-      max-height: 46vh;
+      max-height: 48vh;
       overflow-y: auto;
+    }
+    /* 最初の読み上げ設定パネル */
+    #setup-panel {
+      text-align: center;
+      padding: 12px 8px;
+    }
+    #setup-panel h2 {
+      font-size: 1.05rem;
+      margin: 0 0 10px 0;
+      color: #1e3a5f;
+    }
+    .tts-option-group {
+      display: flex;
+      justify-content: center;
+      gap: 12px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+    .tts-radio-label {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 16px;
+      border: 2px solid #cbd5e1;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: bold;
+      font-size: 0.92rem;
+      background: #f8fafc;
+      transition: all 0.15s;
+    }
+    .tts-radio-label:has(input:checked) {
+      border-color: #2563eb;
+      background: #eff6ff;
+      color: #1d4ed8;
+    }
+    #btn-start-game {
+      background: #16a34a;
+      color: #fff;
+      font-size: 1rem;
+      padding: 10px 28px;
+      border-radius: 6px;
     }
     .status-bar {
       display: flex;
@@ -200,6 +242,15 @@
       font-size: 0.84rem;
       padding: 7px 11px;
     }
+    .btn-tts-toggle {
+      background: #475569;
+      color: #fff;
+      font-size: 0.8rem;
+      padding: 5px 10px;
+    }
+    .btn-tts-toggle.active {
+      background: #0284c7;
+    }
     .btn-reset {
       background: #dc2626;
       color: #fff;
@@ -223,20 +274,37 @@
 <header>
   <div class="title-area">
     <h1>🗺️ 西宮名所 うんちく推理・位置当てクイズ</h1>
-    <span id="version-label" class="version-badge">Ver.1.0（動作安定）</span>
+    <span id="version-label" class="version-badge">Ver.1.1（動作安定）</span>
   </div>
   <div class="header-controls">
     <span id="data-count">データ読込中...</span>
     <span id="file-input-wrapper">
       <input type="file" id="csv-file" accept=".csv" />
     </span>
-    <button class="btn-reset" onclick="resetGame()">最初からやり直す</button>
+    <button id="btn-tts-status" class="btn-tts-toggle" onclick="toggleTTS()" style="display:none;">🔇 読み上げ: OFF</button>
+    <button class="btn-reset" onclick="returnToSetup()">設定・最初から</button>
   </div>
 </header>
 
 <div id="quiz-panel">
   <div id="empty-notice">
     データを読み込んでいます。自動読み込みされない場合は、右上の <strong>「ファイルを選択」</strong> から <code>7x7_Landmarks_With_Photo.csv</code> を指定してください。
+  </div>
+
+  <!-- 最初に読み上げ設定を行う画面 -->
+  <div id="setup-panel" style="display:none;">
+    <h2>開始前に「うんちくの音声読み上げ」を設定してください</h2>
+    <div class="tts-option-group">
+      <label class="tts-radio-label">
+        <input type="radio" name="tts-choice" value="on" checked />
+        🔊 読み上げする（表示1秒後に自動開始）
+      </label>
+      <label class="tts-radio-label">
+        <input type="radio" name="tts-choice" value="off" />
+        🔇 読み上げしない
+      </label>
+    </div>
+    <button id="btn-start-game" onclick="startGameWithSettings()">この設定でクイズを始める ➔</button>
   </div>
 
   <div id="game-area" style="display:none;">
@@ -276,10 +344,9 @@
   // ==========================================
   // バージョン設定（「動作安定」と「開発中」の切替用）
   // ==========================================
-  const APP_VERSION = "Ver.1.0（動作安定）";
-  const IS_DEV_MODE = false; // 開発中版にする場合は true にするとバッジ色がオレンジになります
+  const APP_VERSION = "Ver.1.1（動作安定）";
+  const IS_DEV_MODE = false; // 開発中版にする場合は true
 
-  // バージョンラベルの反映
   const versionEl = document.getElementById('version-label');
   versionEl.textContent = APP_VERSION;
   if (IS_DEV_MODE) {
@@ -293,10 +360,13 @@
   let hintLevel = 1; // 1: うんちく1のみ, 2: うんちく2まで, 3: うんちく3まで
   let isAnswered = false;
 
+  // 読み上げ設定とタイマー管理
+  let isTTSEnabled = true;
+  let speechTimer = null;
+
   // 地図の初期化（西宮市中心付近）
   const map = L.map('map').setView([34.745, 135.342], 13);
 
-  // 複数の地理院タイルを用意（右上のレイヤー切替で変更可能）
   const paleLayer = L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png', {
     attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">地理院タイル（淡色地図）</a>',
     maxZoom: 18
@@ -326,7 +396,6 @@
   let answerMarker = null;
   let linePolyline = null;
 
-  // 地図クリック時のピン配置
   map.on('click', function(e) {
     if (isAnswered || currentQuestions.length === 0) return;
     if (guessMarker) {
@@ -339,13 +408,105 @@
     btnGuess.textContent = "この場所で決定する！";
   });
 
-  // 青空文庫形式のルビ（漢字《ふりがな》）を除去する関数
+  // ==========================================
+  // 音声読み上げ（Web Speech API）関連処理
+  // ==========================================
+  function stopSpeech() {
+    if (speechTimer) {
+      clearTimeout(speechTimer);
+      speechTimer = null;
+    }
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+  }
+
+  // 青空文庫ルビを「ふりがな（読み）」に置換して音声用テキストを作る関数
+  function convertRubyToSpeech(text) {
+    if (!text) return "";
+    return text.replace(
+      /([一-龠々〆ヵヶ][一-龠々〆ヵヶぁ-んー]*)《([^》]+)》/g,
+      function(_, base, rt) {
+        while (true) {
+          const sub = base.match(/^([一-龠々〆ヵヶ]+([ぁ-んー]+))([一-龠々〆ヵヶ].*)$/);
+          if (sub && !rt.includes(sub[2])) {
+            base = sub[3];
+          } else {
+            break;
+          }
+        }
+        return rt;
+      }
+    ).replace(/\n/g, '。');
+  }
+
+  // 出題中の読み上げテキスト作成（名所名を「まるまる」に伏せてルビ読みへ変換）
+  function buildMaskedSpeechText(text, rawName) {
+    if (!text) return "";
+    const plainName = stripRuby(rawName);
+    const baseRaw = rawName.split(/[（(]/)[0].trim();
+    const basePlain = plainName.split(/[（(]/)[0].trim();
+
+    const targets = Array.from(new Set([rawName, plainName, baseRaw, basePlain]))
+      .filter(s => s && s.length >= 2)
+      .sort((a, b) => b.length - a.length);
+
+    let masked = text;
+    const placeholder = "___MASKED_SPEECH___";
+    targets.forEach(target => {
+      const escaped = target.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      masked = masked.replace(new RegExp(escaped, 'g'), placeholder);
+    });
+
+    const speechReady = convertRubyToSpeech(masked);
+    return speechReady.replace(new RegExp(placeholder, 'g'), 'まるまる');
+  }
+
+  // 1秒後に読み上げを開始する関数
+  function scheduleSpeech(speechText) {
+    stopSpeech();
+    if (!isTTSEnabled || !speechText || !('speechSynthesis' in window)) return;
+
+    speechTimer = setTimeout(() => {
+      const utter = new SpeechSynthesisUtterance(speechText);
+      utter.lang = 'ja-JP';
+      utter.rate = 1.05; // 聞き取りやすい標準速度
+      window.speechSynthesis.speak(utter);
+    }, 1000);
+  }
+
+  function updateTTSButtonUI() {
+    const btn = document.getElementById('btn-tts-status');
+    btn.style.display = 'inline-block';
+    if (isTTSEnabled) {
+      btn.textContent = '🔊 読み上げ: ON';
+      btn.classList.add('active');
+    } else {
+      btn.textContent = '🔇 読み上げ: OFF';
+      btn.classList.remove('active');
+    }
+  }
+
+  function toggleTTS() {
+    isTTSEnabled = !isTTSEnabled;
+    updateTTSButtonUI();
+    if (!isTTSEnabled) {
+      stopSpeech();
+    } else if (currentQuestions.length > 0 && !isAnswered) {
+      const q = currentQuestions[currentIndex];
+      const currentText = hintLevel === 1 ? q.t1 : (hintLevel === 2 ? q.t2 : q.t3);
+      scheduleSpeech(buildMaskedSpeechText(currentText, q.name));
+    }
+  }
+
+  // ==========================================
+  // ルビ変換・伏せ字・CSVパース処理
+  // ==========================================
   function stripRuby(text) {
     if (!text) return "";
     return text.replace(/《[^》]+》/g, "");
   }
 
-  // 青空文庫形式のルビをHTMLの<ruby>タグに変換する関数（送り仮名・複合語対応版）
   function convertRubyToHtml(text) {
     if (!text) return "";
     const replaced = text.replace(
@@ -365,7 +526,6 @@
     return replaced.replace(/\n/g, '<br>');
   }
 
-  // 名所名を伏せ字（【 ？？？ 】）にする関数
   function maskLandmarkName(text, rawName) {
     if (!text || !rawName) return text;
     const plainName = stripRuby(rawName);
@@ -387,7 +547,6 @@
     return htmlWithRuby.replace(new RegExp(placeholder, 'g'), '<span class="masked-word">【 ？？？ 】</span>');
   }
 
-  // RFC 4180準拠 CSVパーサー（セル内改行・ダブルクォート対応）
   function parseCSV(text) {
     const rows = [];
     let currentRow = [];
@@ -429,7 +588,6 @@
     return rows;
   }
 
-  // CSVデータの読み込みと整形
   function loadCSVText(csvText, isAutoLoaded = false) {
     const cleanText = csvText.replace(/^\uFEFF/, '');
     const rows = parseCSV(cleanText);
@@ -487,9 +645,7 @@
     allLandmarks = parsed;
     document.getElementById('data-count').textContent = `全 ${allLandmarks.length} スポット`;
     document.getElementById('empty-notice').style.display = 'none';
-    document.getElementById('game-area').style.display = 'block';
 
-    // CSV自動読込時はファイル選択欄を非表示にする
     if (isAutoLoaded) {
       const fileWrapper = document.getElementById('file-input-wrapper');
       if (fileWrapper) {
@@ -497,12 +653,34 @@
       }
     }
 
+    // 最初は読み上げ設定画面を表示する
+    returnToSetup();
+  }
+
+  // 最初の読み上げ設定画面を表示
+  function returnToSetup() {
+    if (allLandmarks.length === 0) return;
+    stopSpeech();
+    clearMapLayers();
+    document.getElementById('game-area').style.display = 'none';
+    document.getElementById('setup-panel').style.display = 'block';
+  }
+
+  // 設定を確定してゲーム開始
+  function startGameWithSettings() {
+    const selected = document.querySelector('input[name="tts-choice"]:checked');
+    isTTSEnabled = selected ? (selected.value === 'on') : true;
+    updateTTSButtonUI();
+
+    document.getElementById('setup-panel').style.display = 'none';
+    document.getElementById('game-area').style.display = 'block';
     resetGame();
   }
 
   // ゲームのリセット（ランダムに5問出題）
   function resetGame() {
     if (allLandmarks.length === 0) return;
+    stopSpeech();
     const shuffled = [...allLandmarks].sort(() => Math.random() - 0.5);
     currentQuestions = shuffled.slice(0, Math.min(5, shuffled.length));
     currentIndex = 0;
@@ -538,6 +716,10 @@
     btnHint3.disabled = true;
 
     renderTrivia();
+
+    // 画面表示から1秒後に「うんちく1」を読み上げ開始
+    const speechText = buildMaskedSpeechText(q.t1, q.name);
+    scheduleSpeech(speechText);
   }
 
   // うんちく（ヒント1〜3）の描画
@@ -572,20 +754,23 @@
     }
   }
 
-  // ヒント段階開放
+  // ヒント段階開放（開放時も1秒後にそのヒントを読み上げ）
   function unlockHint(level) {
     if (isAnswered) return;
+    const q = currentQuestions[currentIndex];
     if (level === 2 && hintLevel === 1) {
       hintLevel = 2;
       document.getElementById('btn-hint2').disabled = true;
-      if (currentQuestions[currentIndex].t3) {
+      if (q.t3) {
         document.getElementById('btn-hint3').disabled = false;
       }
       renderTrivia();
+      scheduleSpeech(buildMaskedSpeechText(q.t2, q.name));
     } else if (level === 3 && hintLevel === 2) {
       hintLevel = 3;
       document.getElementById('btn-hint3').disabled = true;
       renderTrivia();
+      scheduleSpeech(buildMaskedSpeechText(q.t3, q.name));
     }
   }
 
@@ -593,6 +778,7 @@
   function submitGuess() {
     if (!guessMarker || isAnswered) return;
     isAnswered = true;
+    stopSpeech();
 
     const q = currentQuestions[currentIndex];
     const guessLatLng = guessMarker.getLatLng();
@@ -655,16 +841,21 @@
     const btnNext = document.getElementById('btn-next');
     btnNext.style.display = 'inline-block';
     btnNext.textContent = (currentIndex + 1 < currentQuestions.length) ? "次の問題へ ➔" : "最終結果を見る";
+
+    // 回答表示の1秒後に「正解名＋解説文」を読み上げ
+    const answerSpeech = `正解は、${convertRubyToSpeech(q.name)}、でした。${convertRubyToSpeech(q.desc)}`;
+    scheduleSpeech(answerSpeech);
   }
 
   // 次の問題へ
   function nextQuestion() {
+    stopSpeech();
     currentIndex++;
     if (currentIndex < currentQuestions.length) {
       loadQuestion();
     } else {
       alert(`ゲーム終了！\n最終スコアは ${totalScore} 点（${currentQuestions.length * 1000} 点満点）でした！`);
-      resetGame();
+      returnToSetup();
     }
   }
 
@@ -674,7 +865,6 @@
     if (linePolyline) { map.removeLayer(linePolyline); linePolyline = null; }
   }
 
-  // ファイル選択からのCSV読み込み（手動読込時は選択欄を維持）
   document.getElementById('csv-file').addEventListener('change', function(e) {
     const file = e.target.files[0];
     if (!file) return;
@@ -685,7 +875,6 @@
     reader.readAsText(file, 'UTF-8');
   });
 
-  // 同ディレクトリにCSVがある場合は自動読み込み（成功時はファイル選択欄を非表示）
   window.addEventListener('DOMContentLoaded', () => {
     fetch('./7x7_Landmarks_With_Photo.csv')
       .then(res => {
