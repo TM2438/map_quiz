@@ -74,7 +74,6 @@
       max-height: 48vh;
       overflow-y: auto;
     }
-    /* 最初の読み上げ設定パネル */
     #setup-panel {
       text-align: center;
       padding: 12px 8px;
@@ -274,7 +273,7 @@
 <header>
   <div class="title-area">
     <h1>🗺️ 西宮名所 うんちく推理・位置当てクイズ</h1>
-    <span id="version-label" class="version-badge">Ver.1.1（動作安定）</span>
+    <span id="version-label" class="version-badge">Ver.1.2（動作安定）</span>
   </div>
   <div class="header-controls">
     <span id="data-count">データ読込中...</span>
@@ -315,7 +314,7 @@
         <span id="category-badge" class="badge category">史跡</span>
       </div>
       <div>
-        <span id="potential-info" style="font-size:0.84rem; color:#64748b; margin-right:10px;">現在の満点: 1,000点</span>
+        <span id="potential-info" style="font-size:0.84rem; color:#64748b; margin-right:10px;">現在の満点: 100点</span>
         <span id="score-info" style="color:#0f172a;">合計スコア: 0 点</span>
       </div>
     </div>
@@ -330,8 +329,8 @@
         <button id="btn-next" onclick="nextQuestion()">次の問題へ ➔</button>
       </div>
       <div class="btn-group" id="hint-buttons">
-        <button id="btn-hint2" class="btn-hint" onclick="unlockHint(2)">💡 ヒント2を見る (-150点)</button>
-        <button id="btn-hint3" class="btn-hint" onclick="unlockHint(3)">💡 ヒント3を見る (-150点)</button>
+        <button id="btn-hint2" class="btn-hint" onclick="unlockHint(2)">💡 ヒント2を見る (-15点)</button>
+        <button id="btn-hint3" class="btn-hint" onclick="unlockHint(3)">💡 ヒント3を見る (-15点)</button>
       </div>
     </div>
   </div>
@@ -344,7 +343,7 @@
   // ==========================================
   // バージョン設定（「動作安定」と「開発中」の切替用）
   // ==========================================
-  const APP_VERSION = "Ver.1.1（動作安定）";
+  const APP_VERSION = "Ver.1.2（動作安定）";
   const IS_DEV_MODE = false; // 開発中版にする場合は true
 
   const versionEl = document.getElementById('version-label');
@@ -421,7 +420,6 @@
     }
   }
 
-  // 青空文庫ルビを「ふりがな（読み）」に置換して音声用テキストを作る関数
   function convertRubyToSpeech(text) {
     if (!text) return "";
     return text.replace(
@@ -440,7 +438,6 @@
     ).replace(/\n/g, '。');
   }
 
-  // 出題中の読み上げテキスト作成（名所名を「まるまる」に伏せてルビ読みへ変換）
   function buildMaskedSpeechText(text, rawName) {
     if (!text) return "";
     const plainName = stripRuby(rawName);
@@ -462,7 +459,6 @@
     return speechReady.replace(new RegExp(placeholder, 'g'), 'まるまる');
   }
 
-  // 1秒後に読み上げを開始する関数
   function scheduleSpeech(speechText) {
     stopSpeech();
     if (!isTTSEnabled || !speechText || !('speechSynthesis' in window)) return;
@@ -470,7 +466,7 @@
     speechTimer = setTimeout(() => {
       const utter = new SpeechSynthesisUtterance(speechText);
       utter.lang = 'ja-JP';
-      utter.rate = 1.05; // 聞き取りやすい標準速度
+      utter.rate = 1.05;
       window.speechSynthesis.speak(utter);
     }, 1000);
   }
@@ -653,11 +649,9 @@
       }
     }
 
-    // 最初は読み上げ設定画面を表示する
     returnToSetup();
   }
 
-  // 最初の読み上げ設定画面を表示
   function returnToSetup() {
     if (allLandmarks.length === 0) return;
     stopSpeech();
@@ -666,7 +660,6 @@
     document.getElementById('setup-panel').style.display = 'block';
   }
 
-  // 設定を確定してゲーム開始
   function startGameWithSettings() {
     const selected = document.querySelector('input[name="tts-choice"]:checked');
     isTTSEnabled = selected ? (selected.value === 'on') : true;
@@ -677,7 +670,6 @@
     resetGame();
   }
 
-  // ゲームのリセット（ランダムに5問出題）
   function resetGame() {
     if (allLandmarks.length === 0) return;
     stopSpeech();
@@ -688,7 +680,6 @@
     loadQuestion();
   }
 
-  // 問題の表示
   function loadQuestion() {
     isAnswered = false;
     hintLevel = 1;
@@ -717,19 +708,17 @@
 
     renderTrivia();
 
-    // 画面表示から1秒後に「うんちく1」を読み上げ開始
     const speechText = buildMaskedSpeechText(q.t1, q.name);
     scheduleSpeech(speechText);
   }
 
-  // うんちく（ヒント1〜3）の描画
   function renderTrivia() {
     const q = currentQuestions[currentIndex];
     const list = document.getElementById('trivia-list');
     list.innerHTML = '';
 
-    const penalty = (hintLevel - 1) * 150;
-    const maxPossible = 1000 - penalty;
+    const penalty = (hintLevel - 1) * 15;
+    const maxPossible = 100 - penalty;
     document.getElementById('potential-info').textContent = isAnswered
       ? `ヒント使用: ${hintLevel - 1}回`
       : `現在の満点: ${maxPossible}点`;
@@ -754,7 +743,6 @@
     }
   }
 
-  // ヒント段階開放（開放時も1秒後にそのヒントを読み上げ）
   function unlockHint(level) {
     if (isAnswered) return;
     const q = currentQuestions[currentIndex];
@@ -774,7 +762,6 @@
     }
   }
 
-  // 回答確定とスコア計算
   function submitGuess() {
     if (!guessMarker || isAnswered) return;
     isAnswered = true;
@@ -788,11 +775,11 @@
 
     let baseScore = 0;
     if (distance <= 50) {
-      baseScore = 1000;
+      baseScore = 100;
     } else if (distance < 2500) {
-      baseScore = Math.round(1000 - (distance - 50) * (1000 / 2450));
+      baseScore = Math.round(100 - (distance - 50) * (100 / 2450));
     }
-    const penalty = (hintLevel - 1) * 150;
+    const penalty = (hintLevel - 1) * 15;
     const earnedScore = Math.max(0, baseScore - penalty);
     totalScore += earnedScore;
 
@@ -842,19 +829,17 @@
     btnNext.style.display = 'inline-block';
     btnNext.textContent = (currentIndex + 1 < currentQuestions.length) ? "次の問題へ ➔" : "最終結果を見る";
 
-    // 回答表示の1秒後に「正解名＋解説文」を読み上げ
     const answerSpeech = `正解は、${convertRubyToSpeech(q.name)}、でした。${convertRubyToSpeech(q.desc)}`;
     scheduleSpeech(answerSpeech);
   }
 
-  // 次の問題へ
   function nextQuestion() {
     stopSpeech();
     currentIndex++;
     if (currentIndex < currentQuestions.length) {
       loadQuestion();
     } else {
-      alert(`ゲーム終了！\n最終スコアは ${totalScore} 点（${currentQuestions.length * 1000} 点満点）でした！`);
+      alert(`ゲーム終了！\n最終スコアは ${totalScore} 点（${currentQuestions.length * 100} 点満点）でした！`);
       returnToSetup();
     }
   }
